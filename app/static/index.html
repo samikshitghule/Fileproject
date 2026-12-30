@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task &amp; Attachment Tracker</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: center; gap: 12px; margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .badge {
+      font-size: 0.78rem; padding: 4px 10px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--accent);
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; margin-bottom: 16px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+    input, textarea, select {
+      width: 100%; padding: 9px 11px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text);
+      font: inherit;
+    }
+    button {
+      cursor: pointer; border: none; border-radius: 8px;
+      padding: 8px 14px; font: inherit; font-weight: 600;
+      background: var(--accent); color: #082f49;
+    }
+    button:hover { background: var(--accent-dark); color: #fff; }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .between { justify-content: space-between; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .status-pill {
+      font-size: 0.75rem; padding: 2px 8px; border-radius: 999px; font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .status-todo { color: #cbd5e1; }
+    .status-in_progress { color: var(--warn); border-color: rgba(245,158,11,0.4); }
+    .status-done { color: var(--ok); border-color: rgba(34,197,94,0.4); }
+    .banner {
+      padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; display: none;
+      background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.4); color: #fecaca;
+    }
+    .banner.info {
+      background: rgba(56,189,248,0.12); border-color: rgba(56,189,248,0.4); color: #bae6fd;
+    }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Task &amp; File Attachment Tracker</h1>
+        <div class="muted">FastAPI + Docker + DynamoDB + Private S3 &middot; <a href="/docs">API Docs</a></div>
+      </div>
+      <span class="badge" id="modeBadge">Checking status...</span>
+    </header>
+
+    <div id="banner" class="banner"></div>
+
+    <div class="card" id="authCard" style="display:none;">
+      <div class="row between">
+        <div style="flex:1; min-width:220px;">
+          <label for="apiKeyInput">API Key Required (stored in this browser tab only)</label>
+          <input id="apiKeyInput" type="password" placeholder="Enter X-API-Key" />
+        </div>
+        <button type="button" onclick="saveApiKey()" style="margin-top:20px;">Unlock</button>
+      </div>
+    </div>
+
+    <form class="card" id="createForm">
+      <h2 style="margin-top:0; font-size:1.1rem;">New Task</h2>
+      <div class="grid">
+        <div>
+          <label for="title">Title</label>
+          <input id="title" required maxlength="120" placeholder="e.g., Deploy Docker container to EC2" />
+        </div>
+        <div>
+          <label for="status">Status</label>
+          <select id="status">
+            <option value="todo">Todo</option>
+            <option value="in_progress">In Progress</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label for="description">Description</label>
+        <textarea id="description" rows="2" maxlength="1000" placeholder="Notes, commands, or AWS resource details..."></textarea>
+      </div>
+      <div class="row between" style="margin-top:12px;">
+        <span class="muted">Allowed attachments: PDF, PNG, JPEG, TXT</span>
+        <button type="submit">Create Task</button>
+      </div>
+    </form>
+
+    <div class="row between" style="margin-bottom:12px;">
+      <div class="row">
+        <label for="filterStatus" style="margin:0;">Filter:</label>
+        <select id="filterStatus" onchange="loadTasks()" style="width:auto;">
+          <option value="">All tasks</option>
+          <option value="todo">Todo</option>
+          <option value="in_progress">In Progress</option>
+          <option value="done">Done</option>
+        </select>
+      </div>
+      <button type="button" class="secondary" onclick="loadTasks()">Refresh</button>
+    </div>
+
+    <div id="tasksList"></div>
+  </div>
+
+  <script>
+    const banner = document.getElementById("banner");
+    const authCard = document.getElementById("authCard");
+    const apiKeyInput = document.getElementById("apiKeyInput");
+
+    function showBanner(msg, isInfo = false) {
+      banner.textContent = msg;
+      banner.className = isInfo ? "banner info" : "banner";
+      banner.style.display = "block";
+    }
+    function hideBanner() { banner.style.display = "none"; }
+
+    function authHeaders() {
+      const key = sessionStorage.getItem("tracker_api_key");
+      return key ? { "X-API-Key": key } : {};
+    }
+
+    function saveApiKey() {
+      sessionStorage.setItem("tracker_api_key", apiKeyInput.value.trim());
+      hideBanner();
+      loadTasks();
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = { ...authHeaders(), ...(options.headers || {}) };
+      const res = await fetch(url, { ...options, headers });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+      }
+      if (res.status === 204) return null;
+      return res.json();
+    }
+
+    async function checkHealth() {
+      try {
+        const health = await apiFetch("/health");
+        document.getElementById("modeBadge").textContent =
+          `${health.storage_mode.toUpperCase()} · ${health.region}`;
+        if (health.auth_required) {
+          authCard.style.display = "block";
+          apiKeyInput.value = sessionStorage.getItem("tracker_api_key") || "";
+        }
+      } catch (e) {
+        document.getElementById("modeBadge").textContent = "Offline";
+      }
+    }
+
+    async function loadTasks() {
+      const list = document.getElementById("tasksList");
+      const status = document.getElementById("filterStatus").value;
+      const query = status ? `?status=${encodeURIComponent(status)}` : "";
+      try {
+        const tasks = await apiFetch(`/tasks${query}`);
+        hideBanner();
+        if (!tasks.length) {
+          list.innerHTML = `<div class="card muted">No tasks yet. Create your first task above.</div>`;
+          return;
+        }
+        list.innerHTML = "";
+        for (const t of tasks) {
+          const card = document.createElement("div");
+          card.className = "card";
+
+          const top = document.createElement("div");
+          top.className = "row between";
+          const titleWrap = document.createElement("div");
+          const titleEl = document.createElement("strong");
+          titleEl.textContent = t.title;
+          titleWrap.appendChild(titleEl);
+          const pill = document.createElement("span");
+          pill.className = `status-pill status-${t.status}`;
+          pill.style.marginLeft = "8px";
+          pill.textContent = t.status.replace("_", " ");
+          titleWrap.appendChild(pill);
+
+          const actions = document.createElement("div");
+          actions.className = "row";
+          const sel = document.createElement("select");
+          sel.style.width = "auto";
+          for (const optVal of ["todo", "in_progress", "done"]) {
+            const opt = document.createElement("option");
+            opt.value = optVal;
+            opt.textContent = optVal.replace("_", " ");
+            if (optVal === t.status) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          sel.onchange = async () => {
+            try {
+              await apiFetch(`/tasks/${t.task_id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: sel.value }),
+              });
+              loadTasks();
+            } catch (e) { showBanner(e.message); }
+          };
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "danger";
+          delBtn.textContent = "Delete";
+          delBtn.onclick = async () => {
+            try {
+              await apiFetch(`/tasks/${t.task_id}`, { method: "DELETE" });
+              loadTasks();
+            } catch (e) { showBanner(e.message); }
+          };
+          actions.append(sel, delBtn);
+          top.append(titleWrap, actions);
+          card.appendChild(top);
+
+          if (t.description) {
+            const desc = document.createElement("p");
+            desc.className = "muted";
+            desc.style.margin = "8px 0";
+            desc.textContent = t.description;
+            card.appendChild(desc);
+          }
+
+          const attRow = document.createElement("div");
+          attRow.className = "row between";
+          attRow.style.marginTop = "10px";
+          attRow.style.paddingTop = "10px";
+          attRow.style.borderTop = "1px solid var(--border)";
+
+          if (t.attachment) {
+            const info = document.createElement("span");
+            info.className = "muted";
+            info.textContent = `Attachment: ${t.attachment.filename} (${t.attachment.size_bytes} B)`;
+            const attBtns = document.createElement("div");
+            attBtns.className = "row";
+            const dlBtn = document.createElement("button");
+            dlBtn.type = "button";
+            dlBtn.className = "secondary";
+            dlBtn.textContent = "Download";
+            dlBtn.onclick = async () => {
+              try {
+                const res = await apiFetch(`/tasks/${t.task_id}/attachment`);
+                if (res.download_url.startsWith("/local-files/")) {
+                  const fileRes = await fetch(res.download_url, { headers: authHeaders() });
+                  if (!fileRes.ok) throw new Error("Download failed");
+                  const blob = await fileRes.blob();
+                  const blobUrl = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = blobUrl;
+                  a.download = res.filename;
+                  a.click();
+                  URL.revokeObjectURL(blobUrl);
+                } else {
+                  window.open(res.download_url, "_blank", "noopener");
+                }
+              } catch (e) { showBanner(e.message); }
+            };
+            const detachBtn = document.createElement("button");
+            detachBtn.type = "button";
+            detachBtn.className = "danger";
+            detachBtn.textContent = "Remove File";
+            detachBtn.onclick = async () => {
+              try {
+                await apiFetch(`/tasks/${t.task_id}/attachment`, { method: "DELETE" });
+                loadTasks();
+              } catch (e) { showBanner(e.message); }
+            };
+            attBtns.append(dlBtn, detachBtn);
+            attRow.append(info, attBtns);
+          } else {
+            const fileInput = document.createElement("input");
+            fileInput.type = "file";
+            fileInput.accept = ".pdf,.png,.jpg,.jpeg,.txt";
+            fileInput.style.width = "auto";
+            const upBtn = document.createElement("button");
+            upBtn.type = "button";
+            upBtn.className = "secondary";
+            upBtn.textContent = "Upload File";
+            upBtn.onclick = async () => {
+              if (!fileInput.files.length) { showBanner("Choose a file first."); return; }
+              const form = new FormData();
+              form.append("file", fileInput.files[0]);
+              try {
+                await apiFetch(`/tasks/${t.task_id}/attachment`, { method: "POST", body: form });
+                loadTasks();
+              } catch (e) { showBanner(e.message); }
+            };
+            attRow.append(fileInput, upBtn);
+          }
+          card.appendChild(attRow);
+          list.appendChild(card);
+        }
+      } catch (e) {
+        showBanner(e.message);
+      }
+    }
+
+    document.getElementById("createForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await apiFetch("/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: document.getElementById("title").value.trim(),
+            description: document.getElementById("description").value.trim(),
+            status: document.getElementById("status").value,
+          }),
+        });
+        document.getElementById("createForm").reset();
+        loadTasks();
+      } catch (err) {
+        showBanner(err.message);
+      }
+    });
+
+    checkHealth().then(loadTasks);
+  </script>
+</body>
+</html>

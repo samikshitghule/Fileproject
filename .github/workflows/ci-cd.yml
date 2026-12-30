@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
@@ -18,10 +21,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Install dev and runtime dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
       - name: Run unit tests
         run: pytest -v
@@ -44,12 +47,38 @@ jobs:
             set -e
             cd /home/ubuntu/task-attachment-tracker
             git pull origin main
+
+            if docker image inspect task-tracker:latest >/dev/null 2>&1; then
+              docker tag task-tracker:latest task-tracker:previous
+            fi
+
             docker build -t task-tracker:latest .
             docker stop task-api || true
             docker rm task-api || true
+
             docker run -d \
               --name task-api \
               --restart unless-stopped \
               --env-file /home/ubuntu/.env \
+              --log-driver=awslogs \
+              --log-opt awslogs-region=ap-south-1 \
+              --log-opt awslogs-group=/aws/ec2/task-tracker \
+              --log-opt awslogs-create-group=true \
               -p 127.0.0.1:8000:8000 \
               task-tracker:latest
+
+            sleep 3
+            if ! curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              echo "New container failed health check, rolling back..."
+              docker stop task-api || true
+              docker rm task-api || true
+              if docker image inspect task-tracker:previous >/dev/null 2>&1; then
+                docker run -d \
+                  --name task-api \
+                  --restart unless-stopped \
+                  --env-file /home/ubuntu/.env \
+                  -p 127.0.0.1:8000:8000 \
+                  task-tracker:previous
+              fi
+              exit 1
+            fi
